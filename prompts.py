@@ -242,7 +242,7 @@ Edited Description: the dress is a black and green dress with a sleeveless bodic
 #############################
 ###### BLIP PROMPT ##########
 #############################
-blip_prompt = 'Describe the image in complete detail. You must especially focus on all the objects in the image'
+blip_prompt = 'Describe the image in complete detail. You must especially focus on all the objects in the image.\nAnswer:'
 
 
 

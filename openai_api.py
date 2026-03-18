@@ -16,6 +16,33 @@ class _LocalPhi3Client:
         self.model_id = None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    def _get_input_device(self) -> torch.device:
+        if self.model is None:
+            return torch.device(self.device)
+
+        if hasattr(self.model, "hf_device_map") and isinstance(self.model.hf_device_map, dict):
+            # Prefer canonical LM entry first for sharded models.
+            preferred_keys = [
+                "model.embed_tokens",
+                "transformer.embd",
+                "language_model.model.embed_tokens",
+                "language_model",
+            ]
+            for k in preferred_keys:
+                if k in self.model.hf_device_map:
+                    mapped = self.model.hf_device_map[k]
+                    if isinstance(mapped, str) and mapped not in {"cpu", "disk"}:
+                        return torch.device(mapped)
+
+            for mapped in self.model.hf_device_map.values():
+                if isinstance(mapped, str) and mapped not in {"cpu", "disk"}:
+                    return torch.device(mapped)
+
+        if hasattr(self.model, "device"):
+            return self.model.device
+
+        return torch.device(self.device)
+
     def _resolve_model_id(self) -> str:
         return os.environ.get("PHI3_MODEL_ID", "microsoft/Phi-3-mini-4k-instruct")
 
@@ -29,15 +56,18 @@ class _LocalPhi3Client:
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        model_obj: Any = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            torch_dtype=dtype,
-            low_cpu_mem_usage=True,
-            trust_remote_code=True,
-        )
+        model_kwargs = {
+            "torch_dtype": dtype,
+            "low_cpu_mem_usage": True,
+            "trust_remote_code": True,
+        }
+        if torch.cuda.is_available():
+            model_kwargs["device_map"] = "auto"
+
+        model_obj: Any = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
         if isinstance(model_obj, tuple):
             model_obj = model_obj[0]
-        self.model = model_obj.to(self.device)
+        self.model = model_obj
         self.model.eval()
         self.model_id = model_id
 
@@ -51,8 +81,9 @@ class _LocalPhi3Client:
         assert self.tokenizer is not None
 
         inputs = self.tokenizer([prompt], return_tensors="pt", padding=True, truncation=True)
-        input_ids = inputs["input_ids"].to(self.device)
-        attention_mask = inputs["attention_mask"].to(self.device)
+        input_device = self._get_input_device()
+        input_ids = inputs["input_ids"].to(input_device)
+        attention_mask = inputs["attention_mask"].to(input_device)
 
         generated = self.model.generate(
             input_ids=input_ids,
