@@ -99,6 +99,37 @@ class _LocalPhi3Client:
         text = self.tokenizer.batch_decode(new_tokens, skip_special_tokens=True)[0]
         return text.strip()
 
+    @torch.no_grad()
+    def completion_batch(self, prompts: list[str], max_new_tokens: int = 256) -> list[str]:
+        """
+        Batched text-only inference with Phi-3-mini.
+        """
+        if len(prompts) == 0:
+            return []
+
+        self._ensure_loaded()
+        assert self.model is not None
+        assert self.tokenizer is not None
+
+        inputs = self.tokenizer(prompts, return_tensors="pt", padding=True, truncation=True)
+        input_device = self._get_input_device()
+        input_ids = inputs["input_ids"].to(input_device)
+        attention_mask = inputs["attention_mask"].to(input_device)
+
+        generated = self.model.generate(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            max_new_tokens=max_new_tokens,
+            do_sample=False,
+            use_cache=True,
+            eos_token_id=self.tokenizer.eos_token_id,
+            pad_token_id=self.tokenizer.pad_token_id,
+        )
+
+        new_tokens = generated[:, input_ids.shape[1]:]
+        texts = self.tokenizer.batch_decode(new_tokens, skip_special_tokens=True)
+        return [t.strip() for t in texts]
+
 
 _LOCAL_PHI3 = _LocalPhi3Client()
 
@@ -118,3 +149,19 @@ def openai_completion(
     _ = engine, temperature, api_key
     capped_tokens = max(1, min(int(max_tokens), 1024))
     return _LOCAL_PHI3.completion(prompt=prompt, max_new_tokens=capped_tokens)
+
+
+@retry(wait=wait_random_exponential(min=1, max=10), stop=stop_after_attempt(3))
+def openai_completion_batch(
+    prompts: list[str],
+    engine: str = "gpt-3.5-turbo",
+    max_tokens: int = 700,
+    temperature: float = 0,
+    api_key: Optional[str] = None,
+):
+    """
+    Batched drop-in replacement for OpenAI-like completion calls.
+    """
+    _ = engine, temperature, api_key
+    capped_tokens = max(1, min(int(max_tokens), 1024))
+    return _LOCAL_PHI3.completion_batch(prompts=prompts, max_new_tokens=capped_tokens)

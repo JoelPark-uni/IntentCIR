@@ -73,7 +73,7 @@ def main():
 
     ### Argument Checks.
     preload_dict = {key: None for key in ['img_features', 'captions', 'mods']}
-    preload_str = f'{args.dataset}_{args.blip}_{args.clip}_{args.split}'.replace('/', '-')    
+    preload_str = f'{args.dataset}_cirevl_{args.blip}_{args.clip}_{args.split}'.replace('/', '-')    
         
     if len(args.preload):
         os.makedirs('precomputed', exist_ok=True)    
@@ -84,7 +84,7 @@ def main():
     
     if 'captions' in args.preload:
         # # BLIP captions only have to be computed when BLIP model or BLIP prompt changes.
-        caption_load_str = f'{args.dataset}_{args.blip}_{args.split}'.replace('/', '-')    
+        caption_load_str = f'{args.dataset}_cirevl_{args.blip}_{args.split}'.replace('/', '-')    
         if args.blip_prompt != 'prompts.blip_prompt':
             preload_dict['captions'] = os.path.join('precomputed', caption_load_str + f'_captions_{args.blip_prompt.split(".")[-1]}.pkl')
         else:
@@ -92,7 +92,7 @@ def main():
             
     if 'mods' in args.preload:
         # # LLM-based caption modifications have to be queried only when BLIP model or BLIP prompt changes.
-        mod_load_str = f'{args.dataset}_{args.blip}_{args.split}'.replace('/', '-')    
+        mod_load_str = f'{args.dataset}_cirevl_{args.blip}_{args.split}'.replace('/', '-')    
         preload_dict['mods'] = os.path.join('precomputed', mod_load_str + f'_mods_{args.llm_prompt.split(".")[-1]}.json')
     
     if args.split == 'test':

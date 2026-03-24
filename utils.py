@@ -7,6 +7,7 @@ import clip
 import numpy as np
 import openai_api
 import pickle
+import re
 import torch
 import tqdm
 
@@ -186,29 +187,37 @@ def generate_predictions(
     if preload_dict['mods'] is None or not os.path.exists(preload_dict['mods']):
         modified_captions = []
         base_prompt = eval(args.llm_prompt)
-        for i in tqdm.trange(len(all_captions), position=1, desc=f'Modifying captions with LLM...', leave=False):
+        llm_batch_size = max(1, getattr(args, 'llm_batch_size', 8))
+        prompts_to_query = []
+        for i in range(len(all_captions)):
             instruction = relative_captions[i]
             img_caption = all_captions[i]
             final_prompt = base_prompt + '\n' + "Image Content: " + img_caption
-            final_prompt = final_prompt + '\n' + 'Instruction: '+ instruction
-            resp = openai_api.openai_completion(final_prompt)
-            #resp = llama_pipeline(final_prompt,temperature=0.6,top_p=0.9,max_length=800)[0]['generated_text']
+            final_prompt = final_prompt + '\n' + 'Instruction: ' + instruction
+            prompts_to_query.append(final_prompt)
 
-            ## extract edited description
-            resp = resp.split('\n')
-            description = ""
-            aug = False
-            for line in resp:                    
-                if line.strip().startswith('Edited Description:'):
-                    description = line.split(':')[1].strip()
-                    if description == "":
-                        modified_captions.append(relative_captions[i])
-                    else:
-                        modified_captions.append(description)
-                    aug = True
-                    break
-            if not aug:
-                modified_captions.append(relative_captions[i])   
+        for start_idx in tqdm.trange(0, len(prompts_to_query), llm_batch_size, position=1,
+                                     desc='Modifying captions with LLM...', leave=False):
+            end_idx = min(start_idx + llm_batch_size, len(prompts_to_query))
+            batch_prompts = prompts_to_query[start_idx:end_idx]
+
+            try:
+                batch_responses = openai_api.openai_completion_batch(batch_prompts, max_tokens=200)
+            except Exception:
+                batch_responses = [openai_api.openai_completion(p, max_tokens=200) for p in batch_prompts]
+
+            for local_idx, resp_text in enumerate(batch_responses):
+                global_idx = start_idx + local_idx
+                resp_text = resp_text.strip()
+                description = relative_captions[global_idx]
+
+                desc_match = re.search(r'Edited Description:\s*([^\n]*)', resp_text)
+                if desc_match:
+                    candidate = desc_match.group(1).strip()
+                    if candidate:
+                        description = candidate
+
+                modified_captions.append(description)
                 
         if preload_dict['mods'] is not None:
             dump_dict = {'base_caption':all_captions, 'instruction':relative_captions, 'modified_captions': modified_captions}
