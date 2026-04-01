@@ -1,11 +1,12 @@
 import json
 import os
-from typing import List, Dict, Union
+from typing import List, Dict, Union, Optional
 
 import numpy as np
 import torch
 torch.multiprocessing.set_sharing_strategy('file_system')
 import tqdm
+from encoder import get_hd_similarity_matrix, encode_index_features_hdc
 
 
 @torch.no_grad()
@@ -16,19 +17,26 @@ def fiq(
     index_features: torch.Tensor,
     index_names: List,
     split: str='val',
+    hdc_index_features: Optional[torch.Tensor] = None,
     **kwargs
 ) -> Dict[str, float]:
     """
     Compute the retrieval metrics on the Fashion-IQ validation set fiven the dataset, pseudo tokens and reference names.
     Computes Recall@10 and Recall@50.
     """
-    # Move the features to the device
-    index_features = torch.nn.functional.normalize(index_features).to(device)
-    predicted_features = torch.nn.functional.normalize(predicted_features).to(device)
+    if hdc_index_features is not None:
+        hd_encoder = kwargs.get('hd_encoder')
+        predicted_hv = encode_index_features_hdc(predicted_features, hd_encoder, output_device=device)
+        similarities = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device)).cpu()
+    else:
+        # Move the features to the device
+        index_features = torch.nn.functional.normalize(index_features).to(device)
+        predicted_features = torch.nn.functional.normalize(predicted_features).to(device)
 
-    # Compute the distances
-    distances = 1 - predicted_features @ index_features.T
-    sorted_indices = torch.argsort(distances, dim=-1).cpu()
+        # Compute the similarities
+        similarities = (predicted_features @ index_features.T).cpu()
+
+    sorted_indices = torch.argsort(similarities, dim=-1, descending=True).cpu()
     sorted_index_names = np.array(index_names)[sorted_indices]
 
     # Check if the target names are in the top 10 and top 50
@@ -58,22 +66,36 @@ def cirr(
     query_ids: Union[np.ndarray,List],
     preload_dict: Dict[str, Union[str, None]],
     split: str='val',    
+    hdc_index_features: Optional[torch.Tensor] = None,
     **kwargs
 ) -> Dict[str, float]:
     """
     Compute the retrieval metrics on the CIRR validation set given the dataset, pseudo tokens and the reference names.
     Computes Recall@1, 5, 10 and 50. If given a test set, will generate submittable file.
     """   
-    # Put on device.
-    index_features = index_features.to(device)
-    predicted_features = predicted_features.to(device)
+    if hdc_index_features is not None:
+        hd_encoder = kwargs.get('hd_encoder')
+        if predicted_features.ndim == 3:
+            b, k, d = predicted_features.shape
+            predicted_hv = encode_index_features_hdc(predicted_features.view(-1, d), hd_encoder, output_device=device)
+            similarities = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device))
+            similarities = similarities.view(b, k, -1).mean(dim=1).cpu()
+        else:
+            predicted_hv = encode_index_features_hdc(predicted_features, hd_encoder, output_device=device)
+            similarities = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device)).cpu()
+    else:
+        # Put on device.
+        index_features = index_features.to(device)
+        predicted_features = predicted_features.to(device)
 
-    # Compute the distances and sort the results
-    distances = 1 - predicted_features @ index_features.T
-    if distances.ndim == 3:
-        # If there are multiple features per instance, we average.
-        distances = distances.mean(dim=1)
-    sorted_indices = torch.argsort(distances, dim=-1).cpu()
+        # Compute the similarities and sort the results
+        similarities = predicted_features @ index_features.T
+        if similarities.ndim == 3:
+            # If there are multiple features per instance, we average.
+            similarities = similarities.mean(dim=1)
+        similarities = similarities.cpu()
+        
+    sorted_indices = torch.argsort(similarities, dim=-1, descending=True).cpu()
     sorted_index_names = np.array(index_names)[sorted_indices]
 
     # Delete the reference image from the results
@@ -133,24 +155,38 @@ def circo(
     query_ids: Union[np.ndarray,List],
     preload_dict: Dict[str, Union[str, None]],
     split: str='val',
+    hdc_index_features: Optional[torch.Tensor] = None,
     **kwargs
 ) -> Dict[str, float]:
     """
     Compute the retrieval metrics on the CIRCO validation set given the pseudo tokens and the reference names.
     Computes mAP@5, 10, 25 and 50. If test-split, generates submittable file.
     """
-    # Load the model
-    # Put on device.
-    index_features = index_features.to(device)
-    predicted_features = predicted_features.to(device)
+    if hdc_index_features is None:
+        # Load the model
+        # Put on device.
+        index_features = index_features.to(device)
+        predicted_features = predicted_features.to(device)
     
     ### Compute Test Submission in case of test split.
     if split == 'test':
         print('Generating test submission file!')
-        similarity = predicted_features @ index_features.T
-        if similarity.ndim == 3:
-            # If there are multiple features per instance, we average.
-            similarity = similarity.mean(dim=1)                    
+        if hdc_index_features is not None:
+            hd_encoder = kwargs.get('hd_encoder')
+            if predicted_features.ndim == 3:
+                b, k, d = predicted_features.shape
+                predicted_hv = encode_index_features_hdc(predicted_features.view(-1, d), hd_encoder, output_device=device)
+                similarity = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device))
+                similarity = similarity.view(b, k, -1).mean(dim=1).cpu()
+            else:
+                predicted_hv = encode_index_features_hdc(predicted_features, hd_encoder, output_device=device)
+                similarity = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device)).cpu()
+        else:
+            similarity = predicted_features @ index_features.T
+            if similarity.ndim == 3:
+                # If there are multiple features per instance, we average.
+                similarity = similarity.mean(dim=1)
+            similarity = similarity.cpu()
         sorted_indices = torch.topk(similarity, dim=-1, k=50).indices.cpu()
         sorted_index_names = np.array(index_names)[sorted_indices]
         # Return prediction dict to submit.
@@ -168,13 +204,28 @@ def circo(
     retrievals = [5, 10, 25, 50]
     recalls = {key: [] for key in retrievals}
     maps = {key: [] for key in retrievals}
+    
+    if hdc_index_features is not None:
+        hd_encoder = kwargs.get('hd_encoder')
+        if predicted_features.ndim == 3:
+            b, k, d = predicted_features.shape
+            predicted_hv = encode_index_features_hdc(predicted_features.view(-1, d), hd_encoder, output_device=device)
+            all_similarities = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device))
+            all_similarities = all_similarities.view(b, k, -1).mean(dim=1).cpu()
+        else:
+            predicted_hv = encode_index_features_hdc(predicted_features, hd_encoder, output_device=device)
+            all_similarities = get_hd_similarity_matrix(predicted_hv, hdc_index_features.to(device)).cpu()
         
-    for predicted_feature, target_name, sub_targets in tqdm.tqdm(zip(predicted_features, target_names, targets), total=len(predicted_features), desc='Computing Metric.'):
+    for idx, (predicted_feature, target_name, sub_targets) in enumerate(tqdm.tqdm(zip(predicted_features, target_names, targets), total=len(predicted_features), desc='Computing Metric.')):
         sub_targets = np.array(sub_targets)[np.array(sub_targets) != '']  # remove trailing empty strings added for collate_fn
-        similarity = predicted_feature @ index_features.T
-        if similarity.ndim == 2:
-            # If there are multiple features per instance, we average.
-            similarity = similarity.mean(dim=0)
+        if hdc_index_features is not None:
+            similarity = all_similarities[idx]
+        else:
+            similarity = predicted_feature @ index_features.T
+            if similarity.ndim == 2:
+                # If there are multiple features per instance, we average.
+                similarity = similarity.mean(dim=0)
+            similarity = similarity.cpu()
         sorted_indices = torch.topk(similarity, dim=-1, k=50).indices.cpu()
         sorted_index_names = np.array(index_names)[sorted_indices]
         map_labels = torch.tensor(np.isin(sorted_index_names, sub_targets), dtype=torch.uint8)
