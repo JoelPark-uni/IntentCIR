@@ -186,11 +186,13 @@ Edited Description: Several children are playing with a cat and a dog.
 Image Content: A man standing on a sled pulled by several sled dogs, next to a small wooden house.
 Instruction: Place the house behind the man, and make it much larger.
 Edited Description: A man standing on a sled pulled by several sled dogs, in front of a large wooden house.
+Scene: background, large wooden house
 
 "viewpoint"
 Image Content: A picture of a salad bowl.
 Instruction: Change the perspective to a bird's-eye view.
 Edited Description: A salad bowl viewed from above. 
+Scene: bird's-eye view, from above
 
 
 The edited description needs to be as simple as possible. The instruction does not need to explicitly indicate which
