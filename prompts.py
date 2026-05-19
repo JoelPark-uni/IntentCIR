@@ -191,7 +191,7 @@ Edited Description: A man standing on a sled pulled by several sled dogs, in fro
 Image Content: A picture of a salad bowl.
 Instruction: Change the perspective to a bird's-eye view.
 Edited Description: A salad bowl viewed from above. 
- 
+
 
 The edited description needs to be as simple as possible. The instruction does not need to explicitly indicate which
 type it is. Avoid adding imaginary things. Each time generate one instruction and one edited description only. Keep the edited description as short as possible. Here are some more examples for reference:
@@ -270,6 +270,7 @@ Edited Description: A dog is walking next to a butterfly in a grassy field.
 Image Content: A plane flying in the cloudy sky.
 Instruction: Remove the clouds from the sky.
 Edited Description: A plane flying in the clear sky.
+Negatives: clouds
 
 "direct addressing"
 Image Content: The eiffel tower on a summer day.
@@ -295,14 +296,16 @@ Edited Description: Several children are playing with a cat and a dog.
 Image Content: A man standing on a sled pulled by several sled dogs, next to a small wooden house.
 Instruction: Place the house behind the man, and make it much larger.
 Edited Description: A man standing on a sled pulled by several sled dogs, in front of a large wooden house.
+Scene: background, large wooden house
 
 "viewpoint"
 Image Content: A picture of a salad bowl.
 Instruction: Change the perspective to a bird's-eye view.
 Edited Description: A salad bowl viewed from above. 
- 
+Scene: bird's-eye view, from above
+
 The edited description needs to be as simple as possible. The instruction does not need to explicitly indicate which
-type it is. Avoid adding imaginary things. Each time generate one instruction and one edited description only. Keep the edited description as short as possible. Here are some more examples for reference:
+type it is. Avoid adding imaginary things. Each time generate one instruction and one edited description. Keep the edited description as short as possible. Here are some more examples for reference:
 
 Image Content: the man is wearing a white tank top and black shorts
 Instruction: looks faded and cheaper and is longer
@@ -343,4 +346,40 @@ Edited Description: the dress is a one shoulder chiffon dress with a ruffled ski
 Image Content: black and yellow hawaiian floral print sleeveless hawaiian hawaiian 
 Instruction: Sexier and no vibrant colors and less revealing chest and more evening wear
 Edited Description: the dress is a black and green dress with a sleeveless bodice and a flared skirt
+'''
+
+# # v1
+# modular_prompts = {
+#     "NEGATION": "Note: The instruction implies a NEGATION. Modify the description by considering the exclusion or removal of certain content.",
+#     "EXPLICIT_ATTRIBUTE": "Note: The instruction implies an EXPLICIT_ATTRIBUTE change (such as addition, direct addressing, or comparing changes). Prioritize explicitly adapting to these direct features.",
+#     "SCENE": "Note: The instruction implies a SCENE modification (such as spatial relations, background, or viewpoint). Consider adjusting the spatial and scene framing in the description accordingly.",
+#     "RELATIVE_MODIFICATION": "Note: The instruction implies a RELATIVE_MODIFICATION (such as a comparative statement or cardinality). Consider altering numeric values, ratios, or comparisons carefully."
+# }
+
+# v2
+# modular_prompts = {
+#     "NEGATION": "Note: The instruction implies a NEGATION. Modify the 'Edited Description:' by excluding the negative content. Additionally, you MUST add exactly one new line starting with 'Negatives: ' followed by just the specific objects being removed as brief, comma-separated keywords. Do not use full sentences.",
+#     "EXPLICIT_ATTRIBUTE": "Note: The instruction implies an EXPLICIT_ATTRIBUTE change (such as addition, direct addressing, or comparing changes). Prioritize explicitly adapting to these direct features.",
+#     "SCENE": "Note: The instruction implies a SCENE modification. Adjust the spatial and scene framing in the 'Edited Description:'. Additionally, you MUST add exactly one new line starting with 'Scene: ' followed by just the specific background elements, spatial locations, or viewpoints being changed as brief, comma-separated keywords. Do not use full sentences.",
+#     "RELATIVE_MODIFICATION": "Note: The instruction implies a RELATIVE_MODIFICATION (such as a comparative statement or cardinality). Consider altering numeric values, ratios, or comparisons carefully."
+# }
+
+# v3
+modular_prompts = {
+    "NEGATION": "Note: The instruction implies a NEGATION. Modify the description by considering the exclusion or removal of certain content.\n[System Task]: AFTER generating the natural 'Edited Description:', append a new line starting exactly with 'Negatives: ' followed by comma-separated keywords of the removed items.",
+    
+    "SCENE": "Note: The instruction implies a SCENE modification (such as spatial relations, background, or viewpoint). Consider adjusting the spatial and scene framing in the description accordingly.\n[System Task]: AFTER generating the natural 'Edited Description:', append a new line starting exactly with 'Scene: ' followed by comma-separated keywords of the background or viewpoint.",
+    
+    "EXPLICIT_ATTRIBUTE": "Note: The instruction implies an EXPLICIT_ATTRIBUTE change (such as addition, direct addressing, or comparing changes). Prioritize explicitly adapting to these direct features.",
+    
+    "RELATIVE_MODIFICATION": "Note: The instruction implies a RELATIVE_MODIFICATION (such as a comparative statement or cardinality). Consider altering numeric values, ratios, or comparisons carefully."
+}
+
+formatting_prompt = '''
+**REQUIRED OUTPUT FORMAT:**
+Assemble your final response exactly in the structure below. Do not add the optional lines unless their specific rules are triggered.
+
+Edited Description: [A single, natural language sentence incorporating all changes]
+Scene: [Comma-separated keywords. Add this line ONLY IF a SCENE modification is implied]
+Negatives: [Comma-separated keywords. Add this line ONLY IF a NEGATION is implied]
 '''
